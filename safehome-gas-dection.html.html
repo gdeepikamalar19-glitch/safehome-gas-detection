@@ -1,0 +1,1038 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0" />
+<title>SafeHome — Gas & Smoke Detection</title>
+<link href="https://fonts.googleapis.com/css2?family=Syne:wght@400;500;600;700;800&family=JetBrains+Mono:wght@400;500;700&display=swap" rel="stylesheet" />
+<style>
+  :root {
+    --safe: #1D9E75;
+    --safe-dim: #0f5e45;
+    --safe-glow: rgba(29,158,117,0.25);
+    --warn: #EF9F27;
+    --warn-dim: #8a5a0e;
+    --warn-glow: rgba(239,159,39,0.25);
+    --crit: #E24B4A;
+    --crit-dim: #7a1f1e;
+    --crit-glow: rgba(226,75,74,0.3);
+    --bg: #0a0c12;
+    --surface: #121520;
+    --surface2: #1a1e2e;
+    --surface3: #222840;
+    --border: rgba(255,255,255,0.07);
+    --text: #f0f2ff;
+    --muted: #6b7296;
+    --dimmed: #2e344f;
+    --font-ui: 'Syne', sans-serif;
+    --font-mono: 'JetBrains Mono', monospace;
+    --radius: 18px;
+    --radius-sm: 10px;
+  }
+
+  *, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
+
+  body {
+    background: var(--bg);
+    color: var(--text);
+    font-family: var(--font-ui);
+    min-height: 100vh;
+    overflow-x: hidden;
+  }
+
+  /* ─── NAV ─── */
+  .nav {
+    position: sticky; top: 0; z-index: 100;
+    background: rgba(10,12,18,0.85);
+    backdrop-filter: blur(20px);
+    border-bottom: 1px solid var(--border);
+    padding: 0 2rem;
+    display: flex; align-items: center; justify-content: space-between;
+    height: 64px;
+  }
+  .nav-logo {
+    display: flex; align-items: center; gap: 10px;
+    font-size: 18px; font-weight: 800; letter-spacing: -0.5px;
+  }
+  .nav-logo .dot {
+    width: 10px; height: 10px; border-radius: 50%;
+    background: var(--safe);
+    box-shadow: 0 0 10px var(--safe-glow);
+    animation: breathe 2s ease-in-out infinite;
+  }
+  .nav-tabs {
+    display: flex; gap: 4px;
+  }
+  .nav-tab {
+    padding: 7px 18px;
+    border-radius: 30px;
+    font-size: 13px; font-weight: 500;
+    color: var(--muted);
+    cursor: pointer;
+    border: none; background: transparent;
+    transition: all 0.2s;
+    font-family: var(--font-ui);
+  }
+  .nav-tab:hover { color: var(--text); background: var(--surface2); }
+  .nav-tab.active { background: var(--surface3); color: var(--text); }
+  .nav-status {
+    display: flex; align-items: center; gap: 8px;
+    font-size: 13px; font-weight: 500; color: var(--safe);
+    border: 1px solid var(--safe-dim);
+    padding: 6px 14px; border-radius: 30px;
+    background: rgba(29,158,117,0.08);
+  }
+  .nav-status .blink {
+    width: 7px; height: 7px; border-radius: 50%;
+    background: var(--safe);
+    animation: blink 1.4s ease-in-out infinite;
+  }
+
+  /* ─── SCREENS ─── */
+  .screen { display: none; }
+  .screen.active { display: block; }
+
+  /* ─── HERO / DASHBOARD ─── */
+  .dashboard { padding: 2.5rem 2rem; max-width: 1200px; margin: 0 auto; }
+  .dash-header {
+    display: flex; justify-content: space-between; align-items: flex-start;
+    margin-bottom: 2rem;
+    animation: fadeUp 0.5s ease both;
+  }
+  .dash-title { font-size: 28px; font-weight: 800; letter-spacing: -1px; }
+  .dash-sub { color: var(--muted); font-size: 14px; margin-top: 4px; }
+  .aqi-ring-wrap {
+    text-align: center;
+  }
+
+  /* AQI Ring */
+  .aqi-ring { position: relative; width: 130px; height: 130px; }
+  .aqi-ring svg { transform: rotate(-90deg); }
+  .aqi-center {
+    position: absolute; top: 50%; left: 50%;
+    transform: translate(-50%, -50%);
+    text-align: center;
+  }
+  .aqi-score { font-size: 30px; font-weight: 800; color: var(--safe); font-family: var(--font-mono); }
+  .aqi-label { font-size: 11px; color: var(--muted); letter-spacing: 0.05em; margin-top: 2px; }
+  .aqi-title { font-size: 12px; color: var(--muted); margin-top: 6px; }
+
+  /* Sensor Grid */
+  .sensor-grid {
+    display: grid;
+    grid-template-columns: repeat(auto-fill, minmax(260px, 1fr));
+    gap: 14px;
+    margin-bottom: 2rem;
+  }
+  .sensor-card {
+    background: var(--surface);
+    border: 1px solid var(--border);
+    border-radius: var(--radius);
+    padding: 20px;
+    cursor: pointer;
+    transition: transform 0.2s, border-color 0.2s, box-shadow 0.2s;
+    animation: fadeUp 0.5s ease both;
+  }
+  .sensor-card:hover {
+    transform: translateY(-3px);
+    border-color: rgba(255,255,255,0.15);
+    box-shadow: 0 10px 40px rgba(0,0,0,0.4);
+  }
+  .sensor-card.warn-card { border-color: var(--warn-dim); box-shadow: 0 0 0 1px var(--warn-dim); }
+  .sensor-card.crit-card { border-color: var(--crit-dim); box-shadow: 0 0 0 1px var(--crit-dim); animation: critPulse 1.5s ease-in-out infinite; }
+
+  .sc-top { display: flex; justify-content: space-between; align-items: flex-start; margin-bottom: 14px; }
+  .sc-room { font-size: 15px; font-weight: 700; }
+  .sc-type { font-size: 11px; color: var(--muted); margin-top: 2px; letter-spacing: 0.05em; }
+  .status-dot {
+    width: 11px; height: 11px; border-radius: 50%;
+    flex-shrink: 0; margin-top: 4px;
+  }
+  .dot-safe { background: var(--safe); box-shadow: 0 0 8px var(--safe-glow); }
+  .dot-warn { background: var(--warn); box-shadow: 0 0 8px var(--warn-glow); }
+  .dot-crit { background: var(--crit); box-shadow: 0 0 10px var(--crit-glow); animation: blink 0.8s ease-in-out infinite; }
+
+  .sc-reading {
+    font-family: var(--font-mono);
+    font-size: 32px;
+    font-weight: 700;
+    letter-spacing: -1px;
+    margin-bottom: 4px;
+  }
+  .sc-reading.safe-text { color: var(--safe); }
+  .sc-reading.warn-text { color: var(--warn); }
+  .sc-reading.crit-text { color: var(--crit); }
+
+  .sc-unit { font-size: 13px; color: var(--muted); margin-bottom: 12px; }
+
+  /* Sparkline */
+  .sparkline { width: 100%; height: 36px; }
+
+  .sc-footer { display: flex; justify-content: space-between; align-items: center; margin-top: 10px; }
+  .sc-badge {
+    font-size: 11px; font-weight: 600; padding: 3px 10px;
+    border-radius: 20px; letter-spacing: 0.04em;
+  }
+  .badge-safe-style { background: rgba(29,158,117,0.15); color: var(--safe); border: 1px solid rgba(29,158,117,0.3); }
+  .badge-warn-style { background: rgba(239,159,39,0.15); color: var(--warn); border: 1px solid rgba(239,159,39,0.3); }
+  .badge-crit-style { background: rgba(226,75,74,0.15); color: var(--crit); border: 1px solid rgba(226,75,74,0.3); }
+  .sc-signal { font-size: 11px; color: var(--muted); }
+
+  /* ─── STATS ROW ─── */
+  .stats-row {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(140px, 1fr));
+    gap: 12px;
+    margin-bottom: 2.5rem;
+  }
+  .stat-card {
+    background: var(--surface);
+    border: 1px solid var(--border);
+    border-radius: var(--radius-sm);
+    padding: 16px 18px;
+    animation: fadeUp 0.6s ease both;
+  }
+  .stat-label { font-size: 11px; color: var(--muted); letter-spacing: 0.05em; margin-bottom: 6px; }
+  .stat-val { font-size: 24px; font-weight: 700; font-family: var(--font-mono); }
+
+  /* ─── ALERT SCREEN ─── */
+  .alert-screen {
+    min-height: calc(100vh - 64px);
+    background: radial-gradient(ellipse at 50% 30%, rgba(226,75,74,0.18) 0%, var(--bg) 70%);
+    display: flex; flex-direction: column; align-items: center;
+    justify-content: center; padding: 3rem 2rem; text-align: center;
+  }
+  .alert-icon-wrap {
+    position: relative; width: 140px; height: 140px;
+    display: flex; align-items: center; justify-content: center;
+    margin-bottom: 2rem;
+  }
+  .alert-ring {
+    position: absolute; border-radius: 50%;
+    border: 2px solid var(--crit);
+    opacity: 0;
+    animation: ripple 2s ease-out infinite;
+  }
+  .alert-ring:nth-child(1) { width: 100%; height: 100%; animation-delay: 0s; }
+  .alert-ring:nth-child(2) { width: 130%; height: 130%; animation-delay: 0.5s; }
+  .alert-ring:nth-child(3) { width: 160%; height: 160%; animation-delay: 1s; }
+
+  .alert-icon {
+    width: 90px; height: 90px;
+    background: rgba(226,75,74,0.15);
+    border: 2px solid var(--crit);
+    border-radius: 50%;
+    display: flex; align-items: center; justify-content: center;
+    z-index: 1;
+    animation: iconPulse 1s ease-in-out infinite alternate;
+  }
+  .alert-icon svg { width: 46px; height: 46px; }
+
+  .alert-headline { font-size: 42px; font-weight: 800; letter-spacing: -2px; color: var(--crit); line-height: 1.05; margin-bottom: 1rem; }
+  .alert-detail {
+    background: var(--surface);
+    border: 1px solid rgba(226,75,74,0.3);
+    border-radius: var(--radius-sm);
+    padding: 14px 28px;
+    font-family: var(--font-mono);
+    font-size: 14px;
+    color: var(--warn);
+    margin-bottom: 2rem;
+    display: flex; gap: 24px; align-items: center; flex-wrap: wrap; justify-content: center;
+  }
+  .alert-detail span { display: flex; flex-direction: column; align-items: center; gap: 2px; }
+  .alert-detail .dl { font-size: 10px; color: var(--muted); letter-spacing: 0.06em; }
+
+  .steps {
+    list-style: none; text-align: left;
+    margin-bottom: 2rem;
+    display: flex; flex-direction: column; gap: 8px;
+    max-width: 400px;
+  }
+  .steps li {
+    display: flex; align-items: flex-start; gap: 12px;
+    font-size: 14px; color: var(--muted);
+    background: var(--surface);
+    padding: 10px 14px;
+    border-radius: var(--radius-sm);
+    border: 1px solid var(--border);
+  }
+  .steps li .step-num {
+    min-width: 22px; height: 22px;
+    background: var(--crit-dim); color: var(--crit);
+    border-radius: 50%;
+    display: flex; align-items: center; justify-content: center;
+    font-size: 11px; font-weight: 700;
+  }
+
+  .btn-primary {
+    background: var(--crit);
+    color: #fff;
+    border: none; border-radius: 12px;
+    padding: 16px 48px;
+    font-size: 16px; font-weight: 700;
+    cursor: pointer;
+    font-family: var(--font-ui);
+    transition: transform 0.15s, box-shadow 0.15s;
+    box-shadow: 0 0 30px var(--crit-glow);
+    margin-bottom: 12px;
+    width: 100%; max-width: 400px;
+  }
+  .btn-primary:hover { transform: scale(1.02); box-shadow: 0 0 50px var(--crit-glow); }
+  .btn-secondary {
+    background: transparent;
+    color: var(--text);
+    border: 1px solid var(--border);
+    border-radius: 12px;
+    padding: 14px 48px;
+    font-size: 15px; font-weight: 600;
+    cursor: pointer;
+    font-family: var(--font-ui);
+    transition: background 0.15s;
+    width: 100%; max-width: 400px;
+    margin-bottom: 16px;
+  }
+  .btn-secondary:hover { background: var(--surface2); }
+  .btn-dismiss {
+    background: none; border: none;
+    color: var(--muted); font-size: 13px; cursor: pointer;
+    font-family: var(--font-ui);
+    transition: color 0.15s;
+  }
+  .btn-dismiss:hover { color: var(--text); }
+
+  /* ─── SENSOR DETAIL ─── */
+  .detail-wrap { padding: 2.5rem 2rem; max-width: 860px; margin: 0 auto; }
+  .detail-header {
+    display: flex; align-items: center; gap: 16px;
+    margin-bottom: 2rem;
+    animation: fadeUp 0.4s ease both;
+  }
+  .back-btn {
+    background: var(--surface); border: 1px solid var(--border);
+    color: var(--text); width: 40px; height: 40px; border-radius: 10px;
+    display: flex; align-items: center; justify-content: center;
+    cursor: pointer; font-size: 18px; flex-shrink: 0;
+    transition: background 0.15s;
+  }
+  .back-btn:hover { background: var(--surface2); }
+  .detail-title { font-size: 24px; font-weight: 800; letter-spacing: -0.5px; }
+  .detail-sub { font-size: 13px; color: var(--muted); margin-top: 2px; }
+
+  .live-reading-wrap {
+    background: var(--surface);
+    border: 1px solid var(--border);
+    border-radius: var(--radius);
+    padding: 2.5rem;
+    text-align: center;
+    margin-bottom: 1.5rem;
+    position: relative; overflow: hidden;
+    animation: fadeUp 0.5s ease both;
+  }
+  .pulse-rings {
+    position: absolute; top: 50%; left: 50%;
+    transform: translate(-50%, -50%);
+    pointer-events: none;
+  }
+  .pr {
+    position: absolute; border-radius: 50%;
+    border: 1px solid var(--crit);
+    transform: translate(-50%, -50%);
+    opacity: 0;
+    animation: pulseRing 2.5s ease-out infinite;
+  }
+  .pr:nth-child(1) { width: 160px; height: 160px; animation-delay: 0s; }
+  .pr:nth-child(2) { width: 220px; height: 220px; animation-delay: 0.6s; }
+  .pr:nth-child(3) { width: 280px; height: 280px; animation-delay: 1.2s; }
+
+  .live-ppm {
+    font-family: var(--font-mono);
+    font-size: 72px;
+    font-weight: 700;
+    color: var(--crit);
+    letter-spacing: -3px;
+    position: relative; z-index: 1;
+    line-height: 1;
+  }
+  .live-unit { font-size: 16px; color: var(--muted); margin-top: 6px; z-index: 1; position: relative; }
+  .live-status { font-size: 13px; color: var(--crit); font-weight: 600; margin-top: 8px; z-index: 1; position: relative; letter-spacing: 0.05em; }
+
+  .detail-stats {
+    display: grid; grid-template-columns: repeat(4, 1fr); gap: 10px;
+    margin-bottom: 1.5rem;
+  }
+  .ds-card {
+    background: var(--surface); border: 1px solid var(--border);
+    border-radius: var(--radius-sm); padding: 14px;
+    text-align: center;
+    animation: fadeUp 0.55s ease both;
+  }
+  .ds-val { font-family: var(--font-mono); font-size: 20px; font-weight: 700; }
+  .ds-label { font-size: 11px; color: var(--muted); margin-top: 4px; letter-spacing: 0.04em; }
+
+  .chart-wrap {
+    background: var(--surface); border: 1px solid var(--border);
+    border-radius: var(--radius); padding: 1.5rem;
+    margin-bottom: 1.5rem;
+    animation: fadeUp 0.6s ease both;
+  }
+  .chart-title { font-size: 13px; font-weight: 600; color: var(--muted); margin-bottom: 1rem; letter-spacing: 0.04em; }
+  canvas { width: 100%; display: block; }
+
+  .threshold-wrap {
+    background: var(--surface); border: 1px solid var(--border);
+    border-radius: var(--radius); padding: 1.5rem;
+    animation: fadeUp 0.65s ease both;
+  }
+  .th-title { font-size: 14px; font-weight: 700; margin-bottom: 1.5rem; }
+  .th-row { display: flex; align-items: center; justify-content: space-between; margin-bottom: 14px; gap: 16px; }
+  .th-label { font-size: 13px; color: var(--muted); min-width: 80px; }
+  .th-slider { flex: 1; accent-color: var(--warn); cursor: pointer; }
+  .th-slider.crit-slider { accent-color: var(--crit); }
+  .th-val { font-family: var(--font-mono); font-size: 13px; min-width: 60px; text-align: right; }
+
+  /* ─── HISTORY ─── */
+  .history-wrap { padding: 2.5rem 2rem; max-width: 860px; margin: 0 auto; }
+  .history-header { display: flex; justify-content: space-between; align-items: center; margin-bottom: 1.5rem; animation: fadeUp 0.4s ease both; }
+  .history-title { font-size: 24px; font-weight: 800; letter-spacing: -0.5px; }
+  .filter-row { display: flex; gap: 8px; margin-bottom: 1.5rem; flex-wrap: wrap; animation: fadeUp 0.45s ease both; }
+  .filter-btn {
+    padding: 7px 16px; border-radius: 30px;
+    font-size: 12px; font-weight: 600;
+    border: 1px solid var(--border);
+    background: transparent; color: var(--muted);
+    cursor: pointer; font-family: var(--font-ui);
+    transition: all 0.15s;
+  }
+  .filter-btn:hover, .filter-btn.active { background: var(--surface2); color: var(--text); border-color: rgba(255,255,255,0.15); }
+  .log-list { display: flex; flex-direction: column; gap: 10px; }
+  .log-item {
+    background: var(--surface); border: 1px solid var(--border);
+    border-radius: var(--radius-sm); padding: 16px 18px;
+    display: flex; align-items: center; gap: 16px;
+    animation: fadeUp 0.5s ease both;
+    transition: border-color 0.15s;
+  }
+  .log-item:hover { border-color: rgba(255,255,255,0.12); }
+  .log-sev { width: 6px; height: 40px; border-radius: 4px; flex-shrink: 0; }
+  .sev-safe { background: var(--safe); }
+  .sev-warn { background: var(--warn); }
+  .sev-crit { background: var(--crit); }
+  .log-body { flex: 1; }
+  .log-event { font-size: 14px; font-weight: 600; }
+  .log-meta { font-size: 12px; color: var(--muted); margin-top: 3px; }
+  .log-badge { font-size: 11px; font-weight: 600; padding: 3px 10px; border-radius: 20px; white-space: nowrap; }
+  .log-time { font-family: var(--font-mono); font-size: 12px; color: var(--muted); text-align: right; white-space: nowrap; }
+
+  /* ─── SETTINGS ─── */
+  .settings-wrap { padding: 2.5rem 2rem; max-width: 860px; margin: 0 auto; }
+  .settings-title { font-size: 24px; font-weight: 800; letter-spacing: -0.5px; margin-bottom: 1.5rem; animation: fadeUp 0.4s ease both; }
+  .settings-section { margin-bottom: 2rem; animation: fadeUp 0.5s ease both; }
+  .settings-section-label {
+    font-size: 11px; font-weight: 600; color: var(--muted);
+    letter-spacing: 0.08em; margin-bottom: 10px;
+    text-transform: uppercase;
+  }
+  .settings-card {
+    background: var(--surface); border: 1px solid var(--border);
+    border-radius: var(--radius); overflow: hidden;
+  }
+  .settings-row {
+    display: flex; align-items: center; justify-content: space-between;
+    padding: 16px 20px;
+    border-bottom: 1px solid var(--border);
+  }
+  .settings-row:last-child { border-bottom: none; }
+  .sr-left { display: flex; align-items: center; gap: 14px; }
+  .sr-icon {
+    width: 36px; height: 36px; border-radius: 10px;
+    display: flex; align-items: center; justify-content: center;
+    font-size: 17px;
+  }
+  .sr-name { font-size: 14px; font-weight: 600; }
+  .sr-sub { font-size: 12px; color: var(--muted); margin-top: 2px; }
+  /* Toggle */
+  .toggle { position: relative; width: 46px; height: 26px; }
+  .toggle input { opacity: 0; width: 0; height: 0; }
+  .slider-toggle {
+    position: absolute; inset: 0; cursor: pointer;
+    background: var(--surface3); border-radius: 30px;
+    transition: background 0.2s;
+  }
+  .slider-toggle:before {
+    content: ''; position: absolute;
+    width: 20px; height: 20px; border-radius: 50%;
+    background: var(--muted); top: 3px; left: 3px;
+    transition: transform 0.2s, background 0.2s;
+  }
+  .toggle input:checked + .slider-toggle { background: rgba(29,158,117,0.3); }
+  .toggle input:checked + .slider-toggle:before { transform: translateX(20px); background: var(--safe); }
+
+  .contact-row { display: flex; align-items: center; gap: 14px; padding: 14px 20px; border-bottom: 1px solid var(--border); }
+  .contact-row:last-child { border-bottom: none; }
+  .avatar {
+    width: 38px; height: 38px; border-radius: 50%;
+    display: flex; align-items: center; justify-content: center;
+    font-size: 14px; font-weight: 700;
+    flex-shrink: 0;
+  }
+  .contact-info { flex: 1; }
+  .contact-name { font-size: 14px; font-weight: 600; }
+  .contact-role { font-size: 12px; color: var(--muted); }
+  .edit-btn {
+    font-size: 12px; color: var(--muted);
+    background: transparent; border: 1px solid var(--border);
+    border-radius: var(--radius-sm); padding: 5px 12px; cursor: pointer;
+    font-family: var(--font-ui); transition: color 0.15s, background 0.15s;
+  }
+  .edit-btn:hover { color: var(--text); background: var(--surface2); }
+
+  .firmware-banner {
+    background: rgba(29,158,117,0.08);
+    border: 1px solid rgba(29,158,117,0.25);
+    border-radius: var(--radius-sm);
+    padding: 14px 18px;
+    display: flex; align-items: center; gap: 12px;
+    font-size: 13px; margin-top: 1rem;
+    animation: fadeUp 0.6s ease both;
+  }
+  .fw-dot { width: 8px; height: 8px; border-radius: 50%; background: var(--safe); flex-shrink: 0; }
+  .fw-text { flex: 1; }
+  .fw-update {
+    background: var(--safe); color: #fff;
+    border: none; border-radius: var(--radius-sm);
+    padding: 7px 14px; font-size: 12px; font-weight: 700;
+    cursor: pointer; font-family: var(--font-ui);
+  }
+
+  /* ─── ANIMATIONS ─── */
+  @keyframes fadeUp {
+    from { opacity: 0; transform: translateY(16px); }
+    to { opacity: 1; transform: translateY(0); }
+  }
+  @keyframes breathe {
+    0%, 100% { transform: scale(1); opacity: 1; }
+    50% { transform: scale(1.4); opacity: 0.6; }
+  }
+  @keyframes blink {
+    0%, 100% { opacity: 1; }
+    50% { opacity: 0.2; }
+  }
+  @keyframes ripple {
+    0% { transform: translate(-50%, -50%) scale(0.8); opacity: 0.6; }
+    100% { transform: translate(-50%, -50%) scale(1.6); opacity: 0; }
+  }
+  @keyframes critPulse {
+    0%, 100% { box-shadow: 0 0 0 1px var(--crit-dim); }
+    50% { box-shadow: 0 0 20px var(--crit-glow), 0 0 0 1px var(--crit-dim); }
+  }
+  @keyframes iconPulse {
+    from { box-shadow: 0 0 20px var(--crit-glow); }
+    to { box-shadow: 0 0 50px var(--crit-glow); }
+  }
+  @keyframes pulseRing {
+    0% { opacity: 0.5; transform: translate(-50%, -50%) scale(0.8); }
+    100% { opacity: 0; transform: translate(-50%, -50%) scale(1.5); }
+  }
+
+  @media (max-width: 700px) {
+    .nav { padding: 0 1rem; }
+    .nav-tabs { display: none; }
+    .dashboard, .detail-wrap, .history-wrap, .settings-wrap { padding: 1.5rem 1rem; }
+    .dash-header { flex-direction: column; gap: 1.5rem; align-items: flex-start; }
+    .detail-stats { grid-template-columns: repeat(2, 1fr); }
+    .alert-headline { font-size: 30px; }
+  }
+</style>
+</head>
+<body>
+
+<!-- NAV -->
+<nav class="nav">
+  <div class="nav-logo">
+    <div class="dot"></div>
+    SafeHome
+  </div>
+  <div class="nav-tabs">
+    <button class="nav-tab active" onclick="showScreen('dashboard', this)">Dashboard</button>
+    <button class="nav-tab" onclick="showScreen('alert', this)">Alert</button>
+    <button class="nav-tab" onclick="showScreen('detail', this)">Sensor Detail</button>
+    <button class="nav-tab" onclick="showScreen('history', this)">History</button>
+    <button class="nav-tab" onclick="showScreen('settings', this)">Settings</button>
+  </div>
+  <div class="nav-status" id="globalStatus">
+    <div class="blink"></div>
+    All systems safe
+  </div>
+</nav>
+
+<!-- ─── SCREEN: DASHBOARD ─── -->
+<div id="screen-dashboard" class="screen active">
+  <div class="dashboard">
+    <div class="dash-header">
+      <div>
+        <div class="dash-title">Home Overview</div>
+        <div class="dash-sub">6 sensors active · Last updated just now</div>
+      </div>
+      <div>
+        <div class="aqi-ring">
+          <svg width="130" height="130" viewBox="0 0 130 130">
+            <circle cx="65" cy="65" r="54" fill="none" stroke="#1a1e2e" stroke-width="10"/>
+            <circle cx="65" cy="65" r="54" fill="none" stroke="#1D9E75" stroke-width="10"
+              stroke-dasharray="339.29" stroke-dashoffset="30" stroke-linecap="round"/>
+          </svg>
+          <div class="aqi-center">
+            <div class="aqi-score">92</div>
+            <div class="aqi-label">GOOD</div>
+          </div>
+        </div>
+        <div class="aqi-title" style="color:var(--muted);font-size:11px;text-align:center;margin-top:6px;">Air Quality Index</div>
+      </div>
+    </div>
+
+    <div class="stats-row">
+      <div class="stat-card">
+        <div class="stat-label">TOTAL SENSORS</div>
+        <div class="stat-val" style="color:var(--text)">6</div>
+      </div>
+      <div class="stat-card">
+        <div class="stat-label">ACTIVE ALERTS</div>
+        <div class="stat-val" style="color:var(--crit)">1</div>
+      </div>
+      <div class="stat-card">
+        <div class="stat-label">WARNINGS</div>
+        <div class="stat-val" style="color:var(--warn)">1</div>
+      </div>
+      <div class="stat-card">
+        <div class="stat-label">SENSORS SAFE</div>
+        <div class="stat-val" style="color:var(--safe)">4</div>
+      </div>
+    </div>
+
+    <div class="sensor-grid" id="sensorGrid"></div>
+  </div>
+</div>
+
+<!-- ─── SCREEN: ALERT ─── -->
+<div id="screen-alert" class="screen">
+  <div class="alert-screen">
+    <div class="alert-icon-wrap">
+      <div class="alert-ring"></div>
+      <div class="alert-ring"></div>
+      <div class="alert-ring"></div>
+      <div class="alert-icon">
+        <svg viewBox="0 0 46 46" fill="none" xmlns="http://www.w3.org/2000/svg">
+          <path d="M23 6L41 38H5L23 6Z" stroke="#E24B4A" stroke-width="2.5" stroke-linejoin="round"/>
+          <line x1="23" y1="19" x2="23" y2="28" stroke="#E24B4A" stroke-width="2.5" stroke-linecap="round"/>
+          <circle cx="23" cy="33" r="1.5" fill="#E24B4A"/>
+        </svg>
+      </div>
+    </div>
+
+    <div class="alert-headline">Gas Leak<br>Detected</div>
+
+    <div class="alert-detail">
+      <span><div class="dl">LOCATION</div>Kitchen</span>
+      <span><div class="dl">GAS TYPE</div>LPG</span>
+      <span><div class="dl">READING</div>412 ppm</span>
+      <span><div class="dl">THRESHOLD</div>300 ppm</span>
+    </div>
+
+    <ul class="steps">
+      <li><div class="step-num">1</div>Do not turn on or off any electrical switches</li>
+      <li><div class="step-num">2</div>Open all doors and windows immediately</li>
+      <li><div class="step-num">3</div>Evacuate everyone from the premises</li>
+      <li><div class="step-num">4</div>Call emergency services from outside</li>
+    </ul>
+
+    <button class="btn-primary" onclick="callEmergency()">📞 Call Emergency Services</button>
+    <button class="btn-secondary" onclick="showScreen('dashboard', null)">View Evacuation Route</button>
+    <button class="btn-dismiss" onclick="showScreen('dashboard', null)">Dismiss alert (not recommended)</button>
+  </div>
+</div>
+
+<!-- ─── SCREEN: SENSOR DETAIL ─── -->
+<div id="screen-detail" class="screen">
+  <div class="detail-wrap">
+    <div class="detail-header">
+      <div class="back-btn" onclick="showScreen('dashboard', null)">←</div>
+      <div>
+        <div class="detail-title">Kitchen — LPG Sensor</div>
+        <div class="detail-sub">Sensor ID: SH-K02 · Updated 3s ago · Battery 78%</div>
+      </div>
+    </div>
+
+    <div class="live-reading-wrap">
+      <div class="pulse-rings">
+        <div class="pr"></div><div class="pr"></div><div class="pr"></div>
+      </div>
+      <div class="live-ppm" id="livePpm">412</div>
+      <div class="live-unit">parts per million (ppm)</div>
+      <div class="live-status">⚠ DANGER — Exceeds safe threshold</div>
+    </div>
+
+    <div class="detail-stats">
+      <div class="ds-card">
+        <div class="ds-val" style="color:var(--safe)">18</div>
+        <div class="ds-label">MIN (24H)</div>
+      </div>
+      <div class="ds-card">
+        <div class="ds-val" style="color:var(--crit)">412</div>
+        <div class="ds-label">MAX (24H)</div>
+      </div>
+      <div class="ds-card">
+        <div class="ds-val" style="color:var(--warn)">87</div>
+        <div class="ds-label">AVERAGE</div>
+      </div>
+      <div class="ds-card">
+        <div class="ds-val" style="color:var(--text)">78%</div>
+        <div class="ds-label">BATTERY</div>
+      </div>
+    </div>
+
+    <div class="chart-wrap">
+      <div class="chart-title">7-DAY READING HISTORY</div>
+      <canvas id="detailChart" height="180"></canvas>
+    </div>
+
+    <div class="threshold-wrap">
+      <div class="th-title">Alert Threshold Settings</div>
+      <div class="th-row">
+        <div class="th-label">Warning</div>
+        <input type="range" class="th-slider" min="50" max="500" value="200" id="warnSlider" oninput="updateSlider('warnVal', this.value, ' ppm')">
+        <div class="th-val" id="warnVal" style="color:var(--warn)">200 ppm</div>
+      </div>
+      <div class="th-row">
+        <div class="th-label">Critical</div>
+        <input type="range" class="th-slider crit-slider" min="100" max="1000" value="300" id="critSlider" oninput="updateSlider('critVal', this.value, ' ppm')">
+        <div class="th-val" id="critVal" style="color:var(--crit)">300 ppm</div>
+      </div>
+    </div>
+  </div>
+</div>
+
+<!-- ─── SCREEN: HISTORY ─── -->
+<div id="screen-history" class="screen">
+  <div class="history-wrap">
+    <div class="history-header">
+      <div class="history-title">Alert History</div>
+    </div>
+    <div class="filter-row">
+      <button class="filter-btn active" onclick="filterLogs('all', this)">All</button>
+      <button class="filter-btn" onclick="filterLogs('critical', this)">Critical</button>
+      <button class="filter-btn" onclick="filterLogs('warning', this)">Warning</button>
+      <button class="filter-btn" onclick="filterLogs('safe', this)">Resolved</button>
+    </div>
+    <div class="log-list" id="logList"></div>
+  </div>
+</div>
+
+<!-- ─── SCREEN: SETTINGS ─── -->
+<div id="screen-settings" class="screen">
+  <div class="settings-wrap">
+    <div class="settings-title">Settings</div>
+
+    <div class="settings-section">
+      <div class="settings-section-label">Home Profile</div>
+      <div class="settings-card">
+        <div class="settings-row">
+          <div class="sr-left">
+            <div class="sr-icon" style="background:rgba(29,158,117,0.15)">🏠</div>
+            <div><div class="sr-name">My Home</div><div class="sr-sub">42, Rose Street, Madurai</div></div>
+          </div>
+          <button class="edit-btn">Edit</button>
+        </div>
+        <div class="settings-row">
+          <div class="sr-left">
+            <div class="sr-icon" style="background:rgba(56,138,221,0.15)">👤</div>
+            <div><div class="sr-name">Account</div><div class="sr-sub">user@safehome.app</div></div>
+          </div>
+          <button class="edit-btn">Edit</button>
+        </div>
+      </div>
+    </div>
+
+    <div class="settings-section">
+      <div class="settings-section-label">Gas Alert Thresholds</div>
+      <div class="settings-card">
+        <div class="settings-row" id="lpgRow">
+          <div class="sr-left">
+            <div class="sr-icon" style="background:rgba(226,75,74,0.15)">🔥</div>
+            <div><div class="sr-name">LPG</div><div class="sr-sub">Critical: 300 ppm</div></div>
+          </div>
+          <label class="toggle"><input type="checkbox" checked><span class="slider-toggle"></span></label>
+        </div>
+        <div class="settings-row">
+          <div class="sr-left">
+            <div class="sr-icon" style="background:rgba(239,159,39,0.15)">💨</div>
+            <div><div class="sr-name">Carbon Monoxide (CO)</div><div class="sr-sub">Critical: 70 ppm</div></div>
+          </div>
+          <label class="toggle"><input type="checkbox" checked><span class="slider-toggle"></span></label>
+        </div>
+        <div class="settings-row">
+          <div class="sr-left">
+            <div class="sr-icon" style="background:rgba(136,135,128,0.15)">🌫️</div>
+            <div><div class="sr-name">Smoke</div><div class="sr-sub">Critical: 0.15 obs/m</div></div>
+          </div>
+          <label class="toggle"><input type="checkbox" checked><span class="slider-toggle"></span></label>
+        </div>
+      </div>
+    </div>
+
+    <div class="settings-section">
+      <div class="settings-section-label">Emergency Contacts</div>
+      <div class="settings-card">
+        <div class="contact-row">
+          <div class="avatar" style="background:rgba(29,158,117,0.2);color:var(--safe)">AM</div>
+          <div class="contact-info"><div class="contact-name">Arun M</div><div class="contact-role">Primary contact · +91 98400 XXXXX</div></div>
+          <button class="edit-btn">Edit</button>
+        </div>
+        <div class="contact-row">
+          <div class="avatar" style="background:rgba(56,138,221,0.2);color:#378ADD">PR</div>
+          <div class="contact-info"><div class="contact-name">Priya R</div><div class="contact-role">Secondary · +91 97890 XXXXX</div></div>
+          <button class="edit-btn">Edit</button>
+        </div>
+        <div class="contact-row">
+          <div class="avatar" style="background:rgba(226,75,74,0.2);color:var(--crit)">FD</div>
+          <div class="contact-info"><div class="contact-name">Fire Dept</div><div class="contact-role">Emergency · 101</div></div>
+          <button class="edit-btn">Edit</button>
+        </div>
+      </div>
+    </div>
+
+    <div class="settings-section">
+      <div class="settings-section-label">Notification Channels</div>
+      <div class="settings-card">
+        <div class="settings-row">
+          <div class="sr-left">
+            <div class="sr-icon" style="background:rgba(29,158,117,0.15)">🔔</div>
+            <div><div class="sr-name">Push Notifications</div><div class="sr-sub">Instant in-app alerts</div></div>
+          </div>
+          <label class="toggle"><input type="checkbox" checked><span class="slider-toggle"></span></label>
+        </div>
+        <div class="settings-row">
+          <div class="sr-left">
+            <div class="sr-icon" style="background:rgba(56,138,221,0.15)">📱</div>
+            <div><div class="sr-name">SMS Alerts</div><div class="sr-sub">Text message fallback</div></div>
+          </div>
+          <label class="toggle"><input type="checkbox" checked><span class="slider-toggle"></span></label>
+        </div>
+        <div class="settings-row">
+          <div class="sr-left">
+            <div class="sr-icon" style="background:rgba(239,159,39,0.15)">📞</div>
+            <div><div class="sr-name">Auto-Call</div><div class="sr-sub">Auto-dial on critical alert</div></div>
+          </div>
+          <label class="toggle"><input type="checkbox"><span class="slider-toggle"></span></label>
+        </div>
+      </div>
+    </div>
+
+    <div class="firmware-banner">
+      <div class="fw-dot"></div>
+      <div class="fw-text">
+        <strong>Firmware v2.4.1 available</strong><br>
+        <span style="font-size:12px;color:var(--muted)">Improved CO detection accuracy + bug fixes</span>
+      </div>
+      <button class="fw-update">Update</button>
+    </div>
+
+    <div style="text-align:center;margin-top:2rem;font-size:12px;color:var(--muted)">SafeHome v2.3.0 · Sensor firmware v2.4.0</div>
+  </div>
+</div>
+
+<!-- ─── CHART.JS ─── -->
+<script src="https://cdnjs.cloudflare.com/ajax/libs/Chart.js/4.4.1/chart.umd.min.js"></script>
+<script>
+  // ─── SENSOR DATA ───────────────────────────────────────────
+  const sensors = [
+    { room: 'Kitchen', type: 'LPG', ppm: 412, unit: 'ppm', status: 'critical', signal: '●●●○', data: [22,35,28,40,120,380,412] },
+    { room: 'Living Room', type: 'Smoke', ppm: 0.09, unit: 'obs/m', status: 'warning', signal: '●●●●', data: [0.01,0.02,0.01,0.04,0.07,0.09,0.09] },
+    { room: 'Master Bedroom', type: 'CO', ppm: 12, unit: 'ppm', status: 'safe', signal: '●●●●', data: [8,10,11,9,12,11,12] },
+    { room: 'Bathroom', type: 'LPG', ppm: 5, unit: 'ppm', status: 'safe', signal: '●●○○', data: [3,4,5,4,5,5,5] },
+    { room: 'Garage', type: 'CO', ppm: 28, unit: 'ppm', status: 'safe', signal: '●●●○', data: [14,18,22,25,27,28,28] },
+    { room: 'Utility Room', type: 'Smoke', ppm: 0.02, unit: 'obs/m', status: 'safe', signal: '●●●●', data: [0.01,0.01,0.02,0.01,0.02,0.02,0.02] },
+  ];
+
+  const logs = [
+    { sev:'critical', event:'LPG Leak — Kitchen', meta:'Sensor SH-K02 · 412 ppm', badge:'Critical', time:'Today 14:32' },
+    { sev:'warning',  event:'Smoke Elevated — Living Room', meta:'Sensor SH-L01 · 0.09 obs/m', badge:'Warning', time:'Today 11:15' },
+    { sev:'safe',     event:'CO Alert Resolved — Garage', meta:'Sensor SH-G01 · dropped to 12 ppm', badge:'Resolved', time:'Yesterday 18:44' },
+    { sev:'warning',  event:'LPG Spike — Kitchen', meta:'Sensor SH-K02 · 280 ppm', badge:'Warning', time:'2 days ago' },
+    { sev:'critical', event:'Smoke Alarm — Utility Room', meta:'Sensor SH-U01 · 0.22 obs/m', badge:'Critical', time:'3 days ago' },
+    { sev:'safe',     event:'System Check Passed', meta:'All 6 sensors healthy', badge:'OK', time:'4 days ago' },
+  ];
+
+  // ─── RENDER SENSORS ─────────────────────────────────────────
+  function renderSensors() {
+    const grid = document.getElementById('sensorGrid');
+    grid.innerHTML = '';
+    sensors.forEach((s, i) => {
+      const cls = s.status === 'critical' ? 'crit-card' : s.status === 'warning' ? 'warn-card' : '';
+      const readingCls = s.status === 'critical' ? 'crit-text' : s.status === 'warning' ? 'warn-text' : 'safe-text';
+      const dotCls = s.status === 'critical' ? 'dot-crit' : s.status === 'warning' ? 'dot-warn' : 'dot-safe';
+      const badgeCls = s.status === 'critical' ? 'badge-crit-style' : s.status === 'warning' ? 'badge-warn-style' : 'badge-safe-style';
+      const badgeTxt = s.status.charAt(0).toUpperCase() + s.status.slice(1);
+      const svgId = 'spark-' + i;
+      const card = document.createElement('div');
+      card.className = 'sensor-card ' + cls;
+      card.style.animationDelay = (i * 0.07) + 's';
+      card.onclick = () => showScreen('detail', null);
+      card.innerHTML = `
+        <div class="sc-top">
+          <div>
+            <div class="sc-room">${s.room}</div>
+            <div class="sc-type">${s.type} Sensor</div>
+          </div>
+          <div class="status-dot ${dotCls}"></div>
+        </div>
+        <div class="sc-reading ${readingCls}">${s.ppm}</div>
+        <div class="sc-unit">${s.unit}</div>
+        <svg class="sparkline" id="${svgId}" viewBox="0 0 200 36" preserveAspectRatio="none"></svg>
+        <div class="sc-footer">
+          <span class="sc-badge ${badgeCls}">${badgeTxt}</span>
+          <span class="sc-signal">${s.signal}</span>
+        </div>
+      `;
+      grid.appendChild(card);
+      drawSparkline(svgId, s.data, s.status);
+    });
+  }
+
+  function drawSparkline(id, data, status) {
+    const svg = document.getElementById(id);
+    const w = 200, h = 36;
+    const min = Math.min(...data), max = Math.max(...data);
+    const pts = data.map((v, i) => {
+      const x = (i / (data.length - 1)) * w;
+      const y = h - ((v - min) / (max - min || 1)) * (h - 4) - 2;
+      return `${x},${y}`;
+    });
+    const col = status === 'critical' ? '#E24B4A' : status === 'warning' ? '#EF9F27' : '#1D9E75';
+    svg.innerHTML = `
+      <polyline points="${pts.join(' ')}" fill="none" stroke="${col}" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" opacity="0.9"/>
+      <circle cx="${pts[pts.length-1].split(',')[0]}" cy="${pts[pts.length-1].split(',')[1]}" r="2.5" fill="${col}"/>
+    `;
+  }
+
+  // ─── RENDER LOGS ─────────────────────────────────────────
+  let activeFilter = 'all';
+  function renderLogs() {
+    const list = document.getElementById('logList');
+    list.innerHTML = '';
+    const filtered = activeFilter === 'all' ? logs : logs.filter(l => l.sev === activeFilter || (activeFilter === 'safe' && l.sev === 'safe'));
+    filtered.forEach((l, i) => {
+      const sevCls = l.sev === 'critical' ? 'sev-crit' : l.sev === 'warning' ? 'sev-warn' : 'sev-safe';
+      const bdgCls = l.sev === 'critical' ? 'badge-crit-style' : l.sev === 'warning' ? 'badge-warn-style' : 'badge-safe-style';
+      const item = document.createElement('div');
+      item.className = 'log-item';
+      item.style.animationDelay = (i * 0.05) + 's';
+      item.innerHTML = `
+        <div class="log-sev ${sevCls}"></div>
+        <div class="log-body">
+          <div class="log-event">${l.event}</div>
+          <div class="log-meta">${l.meta}</div>
+        </div>
+        <span class="log-badge ${bdgCls}">${l.badge}</span>
+        <div class="log-time">${l.time}</div>
+      `;
+      list.appendChild(item);
+    });
+  }
+
+  function filterLogs(filter, btn) {
+    activeFilter = filter;
+    document.querySelectorAll('.filter-btn').forEach(b => b.classList.remove('active'));
+    if (btn) btn.classList.add('active');
+    renderLogs();
+  }
+
+  // ─── DETAIL CHART ────────────────────────────────────────
+  let detailChart = null;
+  function renderDetailChart() {
+    const ctx = document.getElementById('detailChart');
+    if (!ctx) return;
+    if (detailChart) detailChart.destroy();
+    const labels = ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Today'];
+    const data = [22, 35, 28, 40, 120, 380, 412];
+    detailChart = new Chart(ctx, {
+      type: 'line',
+      data: {
+        labels,
+        datasets: [{
+          data,
+          borderColor: '#E24B4A',
+          backgroundColor: (ctx) => {
+            const g = ctx.chart.ctx.createLinearGradient(0, 0, 0, 180);
+            g.addColorStop(0, 'rgba(226,75,74,0.18)');
+            g.addColorStop(1, 'rgba(226,75,74,0.01)');
+            return g;
+          },
+          fill: true,
+          tension: 0.4,
+          pointBackgroundColor: '#E24B4A',
+          pointRadius: 4,
+          pointHoverRadius: 6,
+          borderWidth: 2,
+        }]
+      },
+      options: {
+        responsive: true,
+        plugins: {
+          legend: { display: false },
+          annotation: {},
+          tooltip: {
+            backgroundColor: '#1a1e2e',
+            borderColor: 'rgba(255,255,255,0.1)',
+            borderWidth: 1,
+            titleColor: '#6b7296',
+            bodyColor: '#f0f2ff',
+            bodyFont: { family: 'JetBrains Mono', size: 13 },
+            callbacks: { label: ctx => ctx.raw + ' ppm' }
+          }
+        },
+        scales: {
+          x: { grid: { color: 'rgba(255,255,255,0.04)' }, ticks: { color: '#6b7296', font: { family: 'Syne', size: 11 } } },
+          y: {
+            grid: { color: 'rgba(255,255,255,0.04)' },
+            ticks: { color: '#6b7296', font: { family: 'JetBrains Mono', size: 11 }, callback: v => v + ' ppm' },
+            min: 0,
+          }
+        }
+      }
+    });
+  }
+
+  // ─── LIVE PPM FLICKER ─────────────────────────────────────
+  setInterval(() => {
+    const el = document.getElementById('livePpm');
+    if (el) {
+      const base = 412, jitter = Math.floor(Math.random() * 12) - 6;
+      el.textContent = base + jitter;
+    }
+  }, 1800);
+
+  // ─── SCREEN SWITCHING ─────────────────────────────────────
+  function showScreen(name, btn) {
+    document.querySelectorAll('.screen').forEach(s => s.classList.remove('active'));
+    document.getElementById('screen-' + name).classList.add('active');
+    document.querySelectorAll('.nav-tab').forEach(b => b.classList.remove('active'));
+    if (btn) btn.classList.add('active');
+    if (name === 'detail') setTimeout(renderDetailChart, 50);
+    if (name === 'history') renderLogs();
+  }
+
+  // ─── HELPERS ──────────────────────────────────────────────
+  function updateSlider(id, val, suffix) {
+    document.getElementById(id).textContent = val + suffix;
+  }
+
+  function callEmergency() {
+    alert('📞 Calling Emergency Services: 112\n\nStay calm. Evacuate the building immediately.');
+  }
+
+  // ─── INIT ─────────────────────────────────────────────────
+  renderSensors();
+  renderLogs();
+</script>
+</body>
+</html>
